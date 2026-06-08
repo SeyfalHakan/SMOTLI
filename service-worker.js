@@ -1,4 +1,4 @@
-const CACHE_NAME = "smotli-mobile-v3";
+const CACHE_NAME = "smotli-mobile-v4";
 const APP_SHELL = [
   "/",
   "/index.html",

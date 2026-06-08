@@ -567,6 +567,7 @@
       const categoryDefaults = {movies:"кино", anime:"аниме", docs:"сериал", animation:"мульт"};
       let category = "movies", selectedTags = ["кино"], centerIndex = 0, isSpinning = false, isChoosing = false, ratings = JSON.parse(localStorage.getItem("voder-mobile-ratings") || "{}"), skipped = JSON.parse(localStorage.getItem("voder-mobile-skipped") || "[]"), ratingHistory = JSON.parse(localStorage.getItem("voder-mobile-history") || "[]"), battleStats = JSON.parse(localStorage.getItem("voder-mobile-battles") || "{}"), mainRating = 0;
       let onboardingDeck = [], onboardingRating = 0;
+      const categoryLoadState = {}, categoryLoadTokens = {};
       let lastMatchPercent = 0, matchTweenToken = 0;
       const orbit = document.getElementById("orbit"), resultCard = document.getElementById("resultCard"), titleEl = document.getElementById("title"), descEl = document.getElementById("description"), matchEl = document.getElementById("match"), matchReason = document.getElementById("matchReason"), tagRail = document.getElementById("tagRail"), tasteStatus = document.getElementById("tasteStatus");
       const mod = (n,l) => ((n % l) + l) % l;
@@ -771,34 +772,60 @@
         refreshTimer = setTimeout(refreshUi, 420);
       };
       const runWhenIdle = task => ("requestIdleCallback" in window ? requestIdleCallback(task, {timeout:2400}) : setTimeout(task, 900));
-      async function enrichCatalog(){
+      function applyCachedCatalog(){
         for(const item of titles){
           applyOnlinePatch(item, onlineCache[item.id]);
         }
         refreshUi();
-        const stale = item => !onlineCache[item.id]?.cover && !onlineCache[item.id]?.wikiCover || Date.now() - (onlineCache[item.id]?.cachedAt || 0) > 1000 * 60 * 60 * 24 * 7;
-        const queue = titles.filter(stale).sort((a,b) => (a.category === category ? -1 : 0) - (b.category === category ? -1 : 0));
+      }
+      function enrichByCategory(item){
+        if(item.category === "anime") return enrichAnimeOrWiki(item);
+        if(item.category === "docs") return enrichSeriesOrWiki(item);
+        return enrichTmdb(item);
+      }
+      function loadCategoryCatalog(cat, options={}){
+        const token = Date.now() + Math.random();
+        categoryLoadTokens[cat] = token;
+        const stale = item => options.force || !onlineCache[item.id]?.cover && !onlineCache[item.id]?.wikiCover || Date.now() - (onlineCache[item.id]?.cachedAt || 0) > 1000 * 60 * 60 * 24 * 7;
+        const queue = titles.filter(item => item.category === cat && stale(item));
+        if(!queue.length){
+          categoryLoadState[cat] = "ready";
+          renderStatus();
+          return;
+        }
+        categoryLoadState[cat] = "loading";
+        renderStatus();
         runWhenIdle(async () => {
           let changed = 0;
+          const workers = cat === "anime" ? 1 : 2;
           async function worker(){
-            while(queue.length){
+            while(queue.length && categoryLoadTokens[cat] === token){
               const item = queue.shift();
               try {
-                const patch = item.category === "anime" ? await enrichAnimeOrWiki(item) : item.category === "docs" ? await enrichSeriesOrWiki(item) : await enrichTmdb(item);
+                const patch = await enrichByCategory(item);
                 if(patch && (patch.cover || patch.wikiCover)){
                   applyOnlinePatch(item, patch);
                   cacheOnlinePatch(item.id, patch);
                   changed += 1;
-                  if(changed % 5 === 0) scheduleRefresh();
+                  if(cat === category && changed % 4 === 0) scheduleRefresh();
                 }
               } catch(error) {
                 cacheOnlinePatch(item.id, {failedAt:Date.now()});
               }
             }
           }
-          await Promise.all([worker(), worker()]);
-          if(changed) refreshUi();
+          await Promise.all(Array.from({length:workers}, worker));
+          if(categoryLoadTokens[cat] !== token) return;
+          categoryLoadState[cat] = "ready";
+          if(cat === category || changed) refreshUi();
         });
+      }
+      function loadActiveCategory(){
+        loadCategoryCatalog(category);
+      }
+      async function enrichCatalog(){
+        applyCachedCatalog();
+        loadActiveCategory();
       }
       function tasteProfile(){
         const profile = {tags:{}, categories:{}};
@@ -873,7 +900,7 @@
       };
       const active = () => { const r = ranked(); return r.length ? r[Math.round(mod(centerIndex, r.length))] : null; };
       const ease = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t+2,3)/2;
-      function renderCats(){ document.getElementById("categories").innerHTML = cats.map(c => `<button class="${c.id===category?'active':''}" data-cat="${c.id}">${c.label}</button>`).join(""); document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { category = b.dataset.cat; selectedTags = [categoryDefaults[category]]; centerIndex = 0; mainRating = 0; renderAll(); showRecalcHint("пересчитали под категорию"); }); }
+      function renderCats(){ document.getElementById("categories").innerHTML = cats.map(c => `<button class="${c.id===category?'active':''}" data-cat="${c.id}">${c.label}</button>`).join(""); document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { category = b.dataset.cat; selectedTags = [categoryDefaults[category]]; centerIndex = 0; mainRating = 0; renderAll(); showRecalcHint("пересчитали под категорию"); loadActiveCategory(); }); }
       function renderTags(){
         const profile = tasteProfile();
         const tags = tagListForCategory();
@@ -909,7 +936,8 @@
         const freshCount = titles.filter(t => t.category === category && !ratings[t.id]).length;
         const globalFreshCount = titles.filter(t => !ratings[t.id]).length;
         const activeTags = selectedTags.slice(0,2).join(" / ");
-        tasteStatus.innerHTML = ratedCount ? `<strong>${ratedCount}</strong> оценок · ${freshCount || globalFreshCount} новых${activeTags ? ` · ${activeTags}` : ""}` : `5 быстрых оценок · первый вкус`;
+        const onlineText = categoryLoadState[category] === "loading" ? " · обновляем" : categoryLoadState[category] === "ready" ? " · онлайн" : "";
+        tasteStatus.innerHTML = ratedCount ? `<strong>${ratedCount}</strong> оценок · ${freshCount || globalFreshCount} новых${activeTags ? ` · ${activeTags}` : ""}${onlineText}` : `5 быстрых оценок · первый вкус${onlineText}`;
       }
       function renderResult(){
         const a = active();
