@@ -226,7 +226,7 @@
   </head>
   <body>
     <section class="app-preloader" id="appPreloader" aria-label="Загрузка SMOTLI">
-      <img src="assets/smotli-preloader.png" alt="" />
+      <img src="assets/smotli-preloader.jpg" alt="" />
       <div class="loader-word">загрузка</div>
     </section>
     <main class="mobile-shell">
@@ -501,8 +501,18 @@
         "bocchi-rock": ["https://cdn.myanimelist.net/images/anime/1448/127956l.jpg"],
         "a-silent-voice": ["https://cdn.myanimelist.net/images/anime/1122/96435l.jpg"]
       });
+      function cleanCoverUrl(url){
+        if(!url) return url;
+        let next = url;
+        while(next.includes("images.weserv.nl/?url=images.weserv.nl/?url=")){
+          next = next.replace("images.weserv.nl/?url=images.weserv.nl/?url=", "images.weserv.nl/?url=");
+        }
+        return next.replace(/(&w=700){2,}/g, "&w=700");
+      }
       function proxiedCover(url){
-        return url && url.includes("upload.wikimedia.org/") ? `https://images.weserv.nl/?url=${url.replace(/^https?:\/\//, "")}&w=700` : url;
+        const clean = cleanCoverUrl(url);
+        if(!clean || clean.includes("images.weserv.nl/")) return clean;
+        return clean.includes("upload.wikimedia.org/") ? `https://images.weserv.nl/?url=${clean.replace(/^https?:\/\//, "")}&w=700` : clean;
       }
       function onlineCoverCandidates(sources){
         return sources.flatMap(src => src && src.includes("upload.wikimedia.org/") ? [proxiedCover(src), src] : [src]).filter(Boolean);
@@ -560,13 +570,13 @@
       let lastMatchPercent = 0, matchTweenToken = 0;
       const orbit = document.getElementById("orbit"), resultCard = document.getElementById("resultCard"), titleEl = document.getElementById("title"), descEl = document.getElementById("description"), matchEl = document.getElementById("match"), matchReason = document.getElementById("matchReason"), tagRail = document.getElementById("tagRail"), tasteStatus = document.getElementById("tasteStatus");
       const mod = (n,l) => ((n % l) + l) % l;
-      const fallbackCover = item => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${item.palette[0]}"/><stop offset=".52" stop-color="${item.palette[1]}"/><stop offset="1" stop-color="${item.palette[2]}"/></linearGradient></defs><rect width="300" height="420" rx="34" fill="url(#g)"/><circle cx="78" cy="92" r="58" fill="rgba(255,255,255,.16)"/><circle cx="224" cy="248" r="92" fill="rgba(0,0,0,.18)"/><text x="28" y="328" fill="white" font-family="Arial,sans-serif" font-size="34" font-weight="800">${item.title}</text></svg>`)}`;
+      const fallbackCover = item => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${item.palette[0]}"/><stop offset=".52" stop-color="${item.palette[1]}"/><stop offset="1" stop-color="${item.palette[2]}"/></linearGradient><radialGradient id="r" cx=".24" cy=".22" r=".9"><stop stop-color="rgba(255,255,255,.36)"/><stop offset=".42" stop-color="rgba(255,255,255,.08)"/><stop offset="1" stop-color="rgba(0,0,0,.24)"/></radialGradient></defs><rect width="300" height="420" rx="34" fill="url(#g)"/><rect width="300" height="420" rx="34" fill="url(#r)"/><circle cx="80" cy="96" r="54" fill="rgba(255,255,255,.14)"/><circle cx="228" cy="252" r="94" fill="rgba(0,0,0,.18)"/><path d="M58 318c38-42 78-44 120-6 34 31 67 27 90-9v91H58z" fill="rgba(255,255,255,.1)"/></svg>`)}`;
       function coverSources(item){
         return [...new Set(onlineCoverCandidates([item.cover, ...(item.coverSources || []), item.wikiCover, item.localCover]).filter(src => !src.endsWith(".svg")))];
       }
       function coverMarkup(item, className){
-        const sources = coverSources(item);
-        return sources.length ? `<img class="${className}" src="${sources[0]}" data-sources='${JSON.stringify(sources)}' data-source-index="0" onerror="swapBrokenCover(this)" alt="">` : "";
+        const sources = [...coverSources(item), fallbackCover(item)];
+        return `<img class="${className}" src="${sources[0]}" data-sources='${JSON.stringify(sources)}' data-source-index="0" loading="lazy" decoding="async" onerror="swapBrokenCover(this)" alt="">`;
       }
       function swapBrokenCover(img){
         const sources = JSON.parse(img.dataset.sources || "[]");
@@ -667,7 +677,7 @@
         renderAll();
         if(document.getElementById("onboarding")) renderOnboarding();
       }
-      const onlineCacheVersion = "5";
+      const onlineCacheVersion = "6";
       if(localStorage.getItem("voder-online-cache-version") !== onlineCacheVersion){
         localStorage.removeItem("voder-online-catalog-cache");
         localStorage.setItem("voder-online-cache-version", onlineCacheVersion);
@@ -675,14 +685,17 @@
       const onlineCache = JSON.parse(localStorage.getItem("voder-online-catalog-cache") || "{}");
       const tmdbToken = localStorage.getItem("voder-tmdb-token") || "";
       function cacheOnlinePatch(id, patch){
-        onlineCache[id] = {...onlineCache[id], ...patch, cachedAt: Date.now()};
+        const cleanPatch = {...patch};
+        if(cleanPatch.cover) cleanPatch.cover = cleanCoverUrl(cleanPatch.cover);
+        if(cleanPatch.wikiCover) cleanPatch.wikiCover = cleanCoverUrl(cleanPatch.wikiCover);
+        onlineCache[id] = {...onlineCache[id], ...cleanPatch, cachedAt: Date.now()};
         localStorage.setItem("voder-online-catalog-cache", JSON.stringify(onlineCache));
       }
       const isRussianText = text => /[А-Яа-яЁё]/.test(text || "");
       function applyOnlinePatch(item, patch){
         if(!patch) return;
-        if(patch.cover) item.cover = patch.cover;
-        if(patch.wikiCover) item.wikiCover = patch.wikiCover;
+        if(patch.cover) item.cover = cleanCoverUrl(patch.cover);
+        if(patch.wikiCover) item.wikiCover = cleanCoverUrl(patch.wikiCover);
         if(patch.description && patch.description.length > 30 && isRussianText(patch.description)) item.description = patch.description;
         if(patch.longDescription && patch.longDescription.length > 40 && isRussianText(patch.longDescription)) item.longDescription = patch.longDescription;
         if(patch.scoreBase) item.scoreBase = Math.max(item.scoreBase, patch.scoreBase);
@@ -752,24 +765,40 @@
           scoreBase: result.vote_average ? Math.round(result.vote_average * 10) : item.scoreBase
         };
       }
+      let refreshTimer = null;
+      const scheduleRefresh = () => {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(refreshUi, 420);
+      };
+      const runWhenIdle = task => ("requestIdleCallback" in window ? requestIdleCallback(task, {timeout:2400}) : setTimeout(task, 900));
       async function enrichCatalog(){
         for(const item of titles){
           applyOnlinePatch(item, onlineCache[item.id]);
         }
         refreshUi();
-        const queue = titles.filter(item => !onlineCache[item.id]?.cover && !onlineCache[item.id]?.wikiCover || Date.now() - onlineCache[item.id].cachedAt > 1000 * 60 * 60 * 24 * 7);
-        for(const item of queue){
-          try {
-            const patch = item.category === "anime" ? await enrichAnimeOrWiki(item) : item.category === "docs" ? await enrichSeriesOrWiki(item) : await enrichTmdb(item);
-            if(patch && (patch.cover || patch.wikiCover)){
-              applyOnlinePatch(item, patch);
-              cacheOnlinePatch(item.id, patch);
-              refreshUi();
+        const stale = item => !onlineCache[item.id]?.cover && !onlineCache[item.id]?.wikiCover || Date.now() - (onlineCache[item.id]?.cachedAt || 0) > 1000 * 60 * 60 * 24 * 7;
+        const queue = titles.filter(stale).sort((a,b) => (a.category === category ? -1 : 0) - (b.category === category ? -1 : 0));
+        runWhenIdle(async () => {
+          let changed = 0;
+          async function worker(){
+            while(queue.length){
+              const item = queue.shift();
+              try {
+                const patch = item.category === "anime" ? await enrichAnimeOrWiki(item) : item.category === "docs" ? await enrichSeriesOrWiki(item) : await enrichTmdb(item);
+                if(patch && (patch.cover || patch.wikiCover)){
+                  applyOnlinePatch(item, patch);
+                  cacheOnlinePatch(item.id, patch);
+                  changed += 1;
+                  if(changed % 5 === 0) scheduleRefresh();
+                }
+              } catch(error) {
+                cacheOnlinePatch(item.id, {failedAt:Date.now()});
+              }
             }
-          } catch(error) {
-            cacheOnlinePatch(item.id, {failedAt:Date.now()});
           }
-        }
+          await Promise.all([worker(), worker()]);
+          if(changed) refreshUi();
+        });
       }
       function tasteProfile(){
         const profile = {tags:{}, categories:{}};
@@ -1372,11 +1401,11 @@
         setTimeout(() => preloader.remove(), 1250);
       }
       const preloaderImage = document.querySelector("#appPreloader img");
-      const minimumPreload = new Promise(resolve => setTimeout(resolve, 1750));
+      const minimumPreload = new Promise(resolve => setTimeout(resolve, 1150));
       const imagePreload = preloaderImage?.complete ? Promise.resolve() : new Promise(resolve => {
         preloaderImage.onload = resolve;
         preloaderImage.onerror = resolve;
-        setTimeout(resolve, 3200);
+        setTimeout(resolve, 1800);
       });
       Promise.all([minimumPreload, imagePreload]).then(hideAppPreloader);
       if("serviceWorker" in navigator){
