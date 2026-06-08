@@ -110,6 +110,8 @@
       .onboard-stars.choice-grid button { min-height: 42px; border-radius: 999px; background: rgba(255,255,255,.08); padding: 10px 12px; color: rgba(255,255,255,.76); font-size: 13px; font-weight: 840; backdrop-filter: blur(16px); }
       .onboard-stars.choice-grid button.like { background: rgba(255,79,171,.16); color: #fff; }
       .onboard-stars button.active { color: #ff4fab; transform: scale(1.08); }
+      .onboard-stars .skip-title { margin-left: 10px; width: 38px; height: 38px; border-radius: 999px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.72); backdrop-filter: blur(16px); }
+      .onboard-stars .skip-title svg { width: 20px; height: 20px; }
       .onboard-action { position: relative; z-index: 2; min-width: 148px; margin-top: 18px; border-radius: 999px; background: rgba(255,255,255,.92); color: #060606; padding: 13px 24px; font-size: 14px; font-weight: 850; box-shadow: 0 18px 44px rgba(255,255,255,.1); transition: background .2s ease, color .2s ease, transform .16s ease, box-shadow .2s ease; animation: onboard-soft-in .9s cubic-bezier(.16,.84,.22,1) .52s both; }
       .onboard-action.ready { background: #ff4fab; color: #fff; box-shadow: 0 18px 54px rgba(255,79,171,.28); }
       .onboard-action:active { transform: scale(.96); }
@@ -152,6 +154,8 @@
       .mood-item p { margin: 7px 0 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: rgba(255,255,255,.52); font-size: 12px; line-height: 1.35; }
       .mood-item-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: rgba(255,255,255,.46); font-size: 11px; font-weight: 760; }
       .mood-item-stars { color: #ff4fab; letter-spacing: 1px; white-space: nowrap; }
+      .mood-hidden-action { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 999px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.78); }
+      .mood-hidden-action svg { width: 18px; height: 18px; }
       .mood-rating-edit { grid-column: 1 / -1; display: flex; justify-content: center; gap: 4px; margin-top: 2px; }
       .mood-rating-edit button { display: grid; place-items: center; background: transparent; padding: 3px; color: rgba(255,255,255,.45); }
       .mood-rating-edit button.active { color: #ff4fab; }
@@ -601,6 +605,14 @@
         localStorage.setItem("voder-mobile-ratings", JSON.stringify(ratings));
         localStorage.setItem("voder-mobile-history", JSON.stringify(ratingHistory));
       }
+      function hideTitle(id){
+        skipped = [...new Set([...skipped, id])];
+        localStorage.setItem("voder-mobile-skipped", JSON.stringify(skipped));
+      }
+      function restoreTitle(id){
+        skipped = skipped.filter(item => item !== id);
+        localStorage.setItem("voder-mobile-skipped", JSON.stringify(skipped));
+      }
       function baseElo(item){
         return 1000 + ((Number(ratings[item.id] || 3) - 3) * 44);
       }
@@ -880,12 +892,12 @@
         const matches = selectedTags.filter(tag => t.tags.includes(tag)).length;
         const tagBoost = t.tags.reduce((sum, tag) => sum + (profile.tags[tag] || 0), 0) / Math.max(1, t.tags.length);
         const categoryBoost = profile.categories[t.category] || 0;
-        const skippedPenalty = skipped.includes(t.id) ? 4 : 0;
-        return Math.max(20, Math.min(99, Math.round(t.scoreBase + matches * 9 + tagBoost + categoryBoost + battleBoost(t) - skippedPenalty)));
+        return Math.max(20, Math.min(99, Math.round(t.scoreBase + matches * 9 + tagBoost + categoryBoost + battleBoost(t))));
       };
       const ranked = () => {
         normalizeTags();
-        const fresh = titles.filter(t => !ratings[t.id]);
+        const hidden = new Set(skipped);
+        const fresh = titles.filter(t => !ratings[t.id] && !hidden.has(t.id));
         const categoryFresh = fresh.filter(t => t.category === category);
         const strict = selectedTags.length ? categoryFresh.filter(t => selectedTags.every(tag => t.tags.includes(tag))) : categoryFresh;
         const loose = selectedTags.length ? categoryFresh.filter(t => selectedTags.some(tag => t.tags.includes(tag))) : categoryFresh;
@@ -933,8 +945,9 @@
       }
       function renderStatus(){
         const ratedCount = Object.keys(ratings).length;
-        const freshCount = titles.filter(t => t.category === category && !ratings[t.id]).length;
-        const globalFreshCount = titles.filter(t => !ratings[t.id]).length;
+        const hidden = new Set(skipped);
+        const freshCount = titles.filter(t => t.category === category && !ratings[t.id] && !hidden.has(t.id)).length;
+        const globalFreshCount = titles.filter(t => !ratings[t.id] && !hidden.has(t.id)).length;
         const activeTags = selectedTags.slice(0,2).join(" / ");
         const onlineText = categoryLoadState[category] === "loading" ? " · обновляем" : categoryLoadState[category] === "ready" ? " · онлайн" : "";
         tasteStatus.innerHTML = ratedCount ? `<strong>${ratedCount}</strong> оценок · ${freshCount || globalFreshCount} новых${activeTags ? ` · ${activeTags}` : ""}${onlineText}` : `5 быстрых оценок · первый вкус${onlineText}`;
@@ -991,8 +1004,10 @@
       function startOnboarding(){
         const overlay = document.getElementById("onboarding");
         overlay.classList.remove("is-hidden", "onboarding-exit");
-        const fresh = titles.filter(t => !ratings[t.id]);
-        onboardingDeck = shuffled(fresh.length >= 5 ? fresh : titles).slice(0,5);
+        const hidden = new Set(skipped);
+        const fresh = titles.filter(t => !ratings[t.id] && !hidden.has(t.id));
+        const available = titles.filter(t => !hidden.has(t.id));
+        onboardingDeck = shuffled(fresh.length >= 5 ? fresh : available.length ? available : titles).slice(0,5);
         onboardingRating = 0;
         renderOnboarding();
       }
@@ -1015,17 +1030,14 @@
         }).join("");
         document.getElementById("onboardTitle").textContent = activeCard.title;
         const choices = document.getElementById("onboardStars");
-        choices.className = "onboard-stars choice-grid";
-        choices.innerHTML = `
-          <button class="like" data-onboard-choice="like">Нравится</button>
-          <button data-onboard-choice="watched">Уже смотрел</button>
-          <button data-onboard-choice="dislike">Не моё</button>
-          <button data-onboard-choice="skip">Пропустить</button>`;
-        document.querySelectorAll("[data-onboard-choice]").forEach(button => button.onclick = () => handleOnboardingChoice(button.dataset.onboardChoice));
+        choices.className = "onboard-stars";
+        choices.innerHTML = `${[1,2,3,4,5].map(v => `<button data-onboard-rate="${v}" aria-label="${v} звезд"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15 9 22 9 17 14 19 22 12 18 5 22 7 14 2 9 9 9"></polygon></svg></button>`).join("")}<button class="skip-title" data-onboard-skip="true" aria-label="Пропустить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l7 7-7 7"></path><path d="M13 5l7 7-7 7"></path></svg></button>`;
+        document.querySelectorAll("[data-onboard-rate]").forEach(button => button.onclick = () => handleOnboardingRating(Number(button.dataset.onboardRate)));
+        document.querySelector("[data-onboard-skip]").onclick = handleOnboardingSkip;
         const action = document.getElementById("onboardAction");
-        action.textContent = "Свайпом можно менять";
+        action.textContent = "Закрыть";
         action.classList.remove("ready");
-        action.onclick = () => rotateOnboarding(-1);
+        action.onclick = finishOnboarding;
       }
       function burstOnboarding(item){
         const colors = item.palette;
@@ -1041,19 +1053,11 @@
           setTimeout(() => p.remove(), 760);
         }
       }
-      function handleOnboardingChoice(choice){
+      function advanceOnboardingCard(message){
         if(!onboardingDeck.length) return;
         const current = onboardingDeck[0];
         const card = document.querySelector(`.onboard-card[data-id="${current.id}"]`);
-        const ratingByChoice = {like:5, watched:4, dislike:1};
-        if(ratingByChoice[choice]){
-          saveRating(current, ratingByChoice[choice], `onboarding-${choice}`);
-          showToast(choice === "dislike" ? "Поняли, чего избегать" : "Вкус обновлён");
-        } else {
-          skipped = [...new Set([...skipped, current.id])];
-          localStorage.setItem("voder-mobile-skipped", JSON.stringify(skipped));
-          showToast("Пропустили");
-        }
+        showToast(message);
         burstOnboarding(current);
         card?.classList.add("vanish");
         setTimeout(() => {
@@ -1063,7 +1067,27 @@
           renderOnboarding();
         }, 520);
       }
-      function handleOnboardingAction(){ handleOnboardingChoice(onboardingRating ? "like" : "skip"); }
+      function paintOnboardingStars(value){
+        document.querySelectorAll("[data-onboard-rate]").forEach(button => {
+          const active = Number(button.dataset.onboardRate) <= value;
+          button.classList.toggle("active", active);
+          button.querySelector("svg")?.setAttribute("fill", active ? "currentColor" : "none");
+        });
+      }
+      function handleOnboardingRating(value){
+        if(!onboardingDeck.length) return;
+        const current = onboardingDeck[0];
+        paintOnboardingStars(value);
+        setTimeout(() => {
+          saveRating(current, value, "onboarding-stars");
+          advanceOnboardingCard(value >= 4 ? "Вкус обновлён" : value <= 2 ? "Поняли, чего избегать" : "Учли оценку");
+        }, 260);
+      }
+      function handleOnboardingSkip(){
+        if(!onboardingDeck.length) return;
+        advanceOnboardingCard("Пропустили");
+      }
+      function handleOnboardingAction(){ finishOnboarding(); }
       function rotateOnboarding(direction){
         if(onboardingDeck.length < 2) return;
         onboardingRating = 0;
@@ -1274,13 +1298,19 @@
       function openMoodboard(){
         const board = document.createElement("section");
         const state = {category:"all", genre:"all", sortAsc:false, editingId:null};
-        const catOptions = [{id:"all",label:"Все"}, ...cats];
+        const catOptions = [{id:"all",label:"Все"}, ...cats, {id:"hidden",label:"Скрытые"}];
+        const hiddenEntries = () => skipped.map(id => ({id, hidden:true, item: titles.find(t => t.id === id)})).filter(entry => entry.item);
         const entries = () => moodStats().history.map(entry => ({...entry, item: titles.find(t => t.id === entry.id)})).filter(entry => entry.item);
         const genreOptions = () => {
-          const scoped = entries().filter(entry => state.category === "all" || entry.item.category === state.category);
+          const scoped = state.category === "hidden" ? hiddenEntries() : entries().filter(entry => state.category === "all" || entry.item.category === state.category);
           return ["all", ...new Set(scoped.flatMap(entry => entry.item.tags || []))];
         };
         const filteredEntries = () => {
+          if(state.category === "hidden"){
+            let hiddenList = hiddenEntries();
+            if(state.genre !== "all") hiddenList = hiddenList.filter(entry => (entry.item.tags || []).includes(state.genre));
+            return hiddenList.sort((a,b) => a.item.title.localeCompare(b.item.title, "ru"));
+          }
           let list = entries().filter(entry => state.category === "all" || entry.item.category === state.category);
           if(state.genre !== "all") list = list.filter(entry => (entry.item.tags || []).includes(state.genre));
           list.sort((a,b) => state.sortAsc ? Number(a.rating) - Number(b.rating) || new Date(b.ratedAt) - new Date(a.ratedAt) : Number(b.rating) - Number(a.rating) || new Date(b.ratedAt) - new Date(a.ratedAt));
@@ -1311,7 +1341,7 @@
           const categoryName = cats.find(cat => cat.id === favoriteCategory)?.label || "нет";
           const genres = genreOptions();
           if(!genres.includes(state.genre)) state.genre = "all";
-          board.querySelector("#moodSummary").textContent = history.length ? "Тап по тайтлу меняет оценку. Свайп влево удаляет из вкуса и возвращает в подбор." : "Пока нет оценок. Пройди быстрый тест, чтобы приложение начало собирать твой вкус.";
+          board.querySelector("#moodSummary").textContent = state.category === "hidden" ? "Здесь тайтлы, скрытые из подборок. Нажми на глаз, чтобы вернуть обратно." : history.length ? "Тап по тайтлу меняет оценку. Свайп влево удаляет из вкуса и возвращает в подбор." : "Пока нет оценок. Пройди быстрый тест, чтобы приложение начало собирать твой вкус.";
           board.querySelector("#moodCount").textContent = history.length;
           board.querySelector("#moodAvg").textContent = avg ? avg.toFixed(1) : "0";
           board.querySelector("#moodFav").textContent = categoryName;
@@ -1321,20 +1351,20 @@
           const list = filteredEntries();
           board.querySelector("#moodList").innerHTML = list.length ? list.map(entry => `
             <div class="mood-item-wrap">
-              <div class="mood-delete-bg">Удалить</div>
-              <article class="mood-item ${state.editingId === entry.id ? 'editing' : ''}" data-mood-id="${entry.id}">
+              ${entry.hidden ? "" : `<div class="mood-delete-bg">Удалить</div>`}
+              <article class="mood-item ${state.editingId === entry.id ? 'editing' : ''}" ${entry.hidden ? `data-hidden-id="${entry.id}"` : `data-mood-id="${entry.id}"`}>
                 <div class="mood-item-cover">${coverMarkup(entry.item, "")}</div>
                 <div>
                   <h3>${entry.item.title}</h3>
                   <p>${entry.item.description}</p>
                   <div class="mood-item-meta">
                     <span>${cats.find(cat => cat.id === entry.item.category)?.label || "Категория"}</span>
-                    <span class="mood-item-stars">${"★".repeat(Number(entry.rating))}</span>
+                    ${entry.hidden ? `<button class="mood-hidden-action" data-restore-hidden="${entry.id}" aria-label="Вернуть в подбор"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>` : `<span class="mood-item-stars">${"★".repeat(Number(entry.rating))}</span>`}
                   </div>
                 </div>
-                ${state.editingId === entry.id ? `<div class="mood-rating-edit">${[1,2,3,4,5].map(v => `<button class="${Number(entry.rating) >= v ? 'active' : ''}" data-mood-rate="${v}" data-mood-rate-id="${entry.id}" aria-label="${v} звезд"><svg width="21" height="21" viewBox="0 0 24 24" fill="${Number(entry.rating) >= v ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15 9 22 9 17 14 19 22 12 18 5 22 7 14 2 9 9 9"></polygon></svg></button>`).join("")}</div>` : ""}
+                ${!entry.hidden && state.editingId === entry.id ? `<div class="mood-rating-edit">${[1,2,3,4,5].map(v => `<button class="${Number(entry.rating) >= v ? 'active' : ''}" data-mood-rate="${v}" data-mood-rate-id="${entry.id}" aria-label="${v} звезд"><svg width="21" height="21" viewBox="0 0 24 24" fill="${Number(entry.rating) >= v ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><polygon points="12 2 15 9 22 9 17 14 19 22 12 18 5 22 7 14 2 9 9 9"></polygon></svg></button>`).join("")}</div>` : ""}
               </article>
-            </div>`).join("") : `<div class="mood-empty">В этом фильтре пока нет оцененных тайтлов.</div>`;
+            </div>`).join("") : `<div class="mood-empty">${state.category === "hidden" ? "Скрытых тайтлов пока нет." : "В этом фильтре пока нет оцененных тайтлов."}</div>`;
           board.querySelectorAll("[data-mood-cat]").forEach(button => button.onclick = () => { state.category = button.dataset.moodCat; state.genre = "all"; renderMoodPage(); });
           board.querySelectorAll("[data-mood-genre]").forEach(button => button.onclick = () => { state.genre = button.dataset.moodGenre; renderMoodPage(); });
           board.querySelector("#moodSortToggle").onclick = () => { state.sortAsc = !state.sortAsc; renderMoodPage(); };
@@ -1346,6 +1376,13 @@
             showToast("Оценка обновлена");
             renderAll();
             renderMoodPage();
+          });
+          board.querySelectorAll("[data-restore-hidden]").forEach(button => button.onclick = event => {
+            event.stopPropagation();
+            restoreTitle(button.dataset.restoreHidden);
+            renderAll();
+            renderMoodPage();
+            showToast("Вернули в подбор");
           });
           wireMoodSwipe();
         }
