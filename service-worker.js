@@ -1,9 +1,10 @@
-const CACHE_NAME = "smotli-mobile-v1";
+const CACHE_NAME = "smotli-mobile-v2";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
-  "/assets/smotli-icon.png"
+  "/assets/smotli-icon.png",
+  "/assets/smotli-preloader.png"
 ];
 
 self.addEventListener("install", event => {
