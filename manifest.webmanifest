@@ -1,0 +1,19 @@
+{
+  "name": "SMOTLI",
+  "short_name": "SMOTLI",
+  "description": "Mobile-first подбор кино, сериалов, аниме и мультфильмов по вкусу пользователя.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#020708",
+  "theme_color": "#020708",
+  "icons": [
+    {
+      "src": "assets/smotli-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
