@@ -1,7 +1,8 @@
-const CACHE_NAME = "smotli-mobile-v5";
+const CACHE_NAME = "smotli-mobile-v8";
 const APP_SHELL = [
   "/",
   "/index.html",
+  "/catalog-large.js?v=8",
   "/manifest.webmanifest",
   "/assets/smotli-icon.png",
   "/assets/smotli-preloader.jpg"
